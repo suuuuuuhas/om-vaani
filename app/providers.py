@@ -16,6 +16,10 @@ class ProviderError(Exception):
         super().__init__(f'{service}: {message}')
 
 
+class InputError(ProviderError):
+    """The user's own input can't be used, so retrying the same input won't help."""
+
+
 async def checked(response: httpx.Response, service: str) -> httpx.Response:
     if response.is_error:
         # Do not propagate provider response bodies, request URLs, tokens or user text.
