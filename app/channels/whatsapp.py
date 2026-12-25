@@ -13,6 +13,7 @@ import httpx
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import PlainTextResponse
 from ..config import settings
+from ..http_client import shared_ssl_context
 from ..languages import LANGUAGES, GREETINGS, normalize_language
 from ..providers import ProviderError, checked
 
@@ -124,7 +125,7 @@ async def process_job(job, queue, get_engine):
     if time.time() - int(message.get('timestamp', 0)) > 23 * 3600:
         queue.update_job(job['id'], state='expired')
         return
-    async with httpx.AsyncClient(timeout=45) as client:
+    async with httpx.AsyncClient(timeout=45, verify=shared_ssl_context()) as client:
         result = job['result']
         if result is None:
             engine = get_engine()
@@ -223,7 +224,7 @@ async def worker(queue, get_engine):
             log.warning('WhatsApp job failed (%s), attempt %d', type(error).__name__, attempts)
             if attempts >= 5 and time.time() - int(job['payload'].get('timestamp', 0)) < 23 * 3600:
                 try:
-                    async with httpx.AsyncClient(timeout=15) as client:
+                    async with httpx.AsyncClient(timeout=15, verify=shared_ssl_context()) as client:
                         await send_text(client, job['payload']['from'],
                             'I could not process that message. Please try again with a shorter voice note or text. Your draft has not been sent anywhere.')
                 except Exception:
