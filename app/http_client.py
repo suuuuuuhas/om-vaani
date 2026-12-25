@@ -1,10 +1,17 @@
 """Reuse connections within an app event loop; short-lived scripts stay self-contained."""
 import asyncio
 from contextlib import asynccontextmanager
+from functools import lru_cache
 import httpx
 
 _clients = {}
 _speech_slots = {}
+
+
+@lru_cache(maxsize=1)
+def shared_ssl_context():
+    """Parse the CA bundle once: httpx otherwise does it for every client, blocking the event loop."""
+    return httpx.create_ssl_context()
 
 
 @asynccontextmanager
@@ -43,5 +50,5 @@ async def provider_client(timeout=30):
     if shared is not None and not shared.is_closed:
         yield shared
     else:
-        async with httpx.AsyncClient(timeout=timeout) as temporary:
+        async with httpx.AsyncClient(timeout=timeout, verify=shared_ssl_context()) as temporary:
             yield temporary
