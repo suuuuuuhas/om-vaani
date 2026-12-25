@@ -9,7 +9,7 @@ from app.config import Settings
 from app.db import SQLiteRepository
 from app.engine import Engine
 from app.models import Extraction
-from app.providers import ProviderError
+from app.providers import InputError, ProviderError
 
 
 @pytest.mark.asyncio
@@ -55,3 +55,31 @@ async def test_expired_webhook_never_sends_reply(tmp_path,monkeypatch):
     sender=AsyncMock();monkeypatch.setattr(whatsapp,'send_text',sender)
     await whatsapp.process_job(queue.next_job(time.time()),queue,lambda:None)
     assert sender.await_count==0 and queue.next_job(time.time()) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('error, retried', [
+    (InputError('Audio', 'Please send a voice note of 60 seconds or less.'), False),
+    (ProviderError('Gnani Prisma', 'Service unavailable.'), True),
+])
+async def test_only_provider_faults_retry_a_voice_note(tmp_path, monkeypatch, error, retried):
+    monkeypatch.setattr(whatsapp, 'settings', lambda: Settings(_env_file=None, data_dir=tmp_path, whatsapp_token='test-token', whatsapp_phone_number_id='12345', default_language='en-IN'))
+    queue = SQLiteRepository(tmp_path/'voice.sqlite3'); engine = Engine(queue)
+    monkeypatch.setattr(whatsapp, 'download_media', AsyncMock(return_value=b'audio'))
+    monkeypatch.setattr('app.stt.transcribe', AsyncMock(side_effect=error))
+    sent = []
+    monkeypatch.setattr(whatsapp, 'send_text', AsyncMock(side_effect=lambda client, phone, text: sent.append(text)))
+    def message(mid, **body):
+        queue.enqueue(mid, {'id': mid, 'from': '919999991234', 'timestamp': str(int(time.time())), **body})
+        return queue.next_job(time.time())
+    await whatsapp.process_job(message('wamid.1', type='text', text={'body': 'hello'}), queue, lambda: engine)
+    await whatsapp.process_job(message('wamid.2', type='text', text={'body': 'continue'}), queue, lambda: engine)
+    sent.clear()
+    note = message('wamid.3', type='audio', audio={'id': 'media-1'})
+    if retried:
+        with pytest.raises(ProviderError):
+            await whatsapp.process_job(note, queue, lambda: engine)
+        assert sent == []
+    else:
+        await whatsapp.process_job(note, queue, lambda: engine)
+        assert sent == [error.message] and queue.next_job(time.time()) is None

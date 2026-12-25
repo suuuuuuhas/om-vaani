@@ -15,7 +15,7 @@ from fastapi.responses import PlainTextResponse
 from ..config import settings
 from ..http_client import shared_ssl_context
 from ..languages import LANGUAGES, GREETINGS, normalize_language
-from ..providers import ProviderError, checked
+from ..providers import InputError, ProviderError, checked
 
 router = APIRouter(prefix='/whatsapp')
 log = logging.getLogger(__name__)
@@ -184,7 +184,10 @@ async def process_job(job, queue, get_engine):
                 result = (await engine.handle_turn(sid, input_text=text, request_id=job['id'])).model_dump()
             elif message.get('type') == 'audio':
                 audio = await download_media(client, message['audio']['id'])
-                result = (await engine.handle_turn(sid, input_audio=audio, request_id=job['id'])).model_dump()
+                try:
+                    result = (await engine.handle_turn(sid, input_audio=audio, request_id=job['id'])).model_dump()
+                except InputError as error:
+                    result = {'reply_text': error.message, 'reply_audio_url': None}
             else:
                 result = {'reply_text': 'Please send a text message or a voice note of up to 60 seconds.', 'reply_audio_url': None}
             if result.get('is_complete'):

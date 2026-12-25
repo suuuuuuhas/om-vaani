@@ -2,7 +2,7 @@ import httpx
 from .config import settings
 from .audio import normalize_audio
 from .http_client import provider_client
-from .providers import ProviderError, checked
+from .providers import InputError, ProviderError, checked
 
 
 async def transcribe(audio: bytes, language: str) -> str:
@@ -21,5 +21,7 @@ async def transcribe(audio: bytes, language: str) -> str:
     data = response.json()
     transcript = data.get('transcript', '').strip()
     if data.get('success') is not True or not transcript:
-        raise ProviderError('Gnani Prisma', 'No speech was recognised. Please try again or type your message.')
+        # A successful call with no words is a silent note; anything else may work on a retry.
+        error = InputError if data.get('success') is True else ProviderError
+        raise error('Gnani Prisma', 'No speech was recognised. Please try again or type your message.')
     return transcript

@@ -4,7 +4,7 @@ import tempfile
 import wave
 import shutil
 from pathlib import Path
-from .providers import ProviderError
+from .providers import InputError, ProviderError
 
 
 async def normalize_audio(data: bytes) -> bytes:
@@ -36,12 +36,12 @@ async def normalize_audio(data: bytes) -> bytes:
             await process.wait()
             raise ProviderError('Audio', 'Audio decoding timed out. Try a shorter recording.')
         if process.returncode or not target.exists():
-            raise ProviderError('Audio', 'This audio file could not be decoded.')
+            raise InputError('Audio', 'This audio file could not be decoded.')
         result = target.read_bytes()
         with wave.open(io.BytesIO(result)) as wav:
             duration = wav.getnframes() / wav.getframerate()
         if duration > 60:
-            raise ProviderError('Audio', 'Please send a voice note of 60 seconds or less.')
+            raise InputError('Audio', 'Please send a voice note of 60 seconds or less.')
         if duration < 0.2:
-            raise ProviderError('Audio', 'The recording is too short. Please try again.')
+            raise InputError('Audio', 'The recording is too short. Please try again.')
         return result
